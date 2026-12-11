@@ -22,16 +22,18 @@ class AnnouncementTests(unittest.TestCase):
             for e in entities if getattr(e, 'url', None)
         }
 
-    def test_requested_layout_quote_and_contact_spacing(self):
+    def test_requested_layout_bold_text_and_contact_spacing(self):
         text = 'Toshkentdan Rishtonga\n2 kishi bor. Hozirga mashina kerak.'
         plain, entities = html.parse(self.format(text))
         self.assertTrue(plain.startswith('🚕 YANGI • ZAKAZ\n\n'))
         self.assertIn('│ 👤 Ali <Valiyev> 🚕\n│\n│ 📞 +998901234567\n│\n│ 📍 Xabarga o‘tish', plain)
-        quotes = [e for e in entities if type(e).__name__ == 'MessageEntityBlockquote']
-        self.assertEqual(len(quotes), 1)
-        quote = quotes[0]
         encoded = plain.encode('utf-16-le')
-        self.assertEqual(encoded[quote.offset * 2:(quote.offset + quote.length) * 2].decode('utf-16-le'), text)
+        bold_texts = [
+            encoded[e.offset * 2:(e.offset + e.length) * 2].decode('utf-16-le')
+            for e in entities if type(e).__name__ == 'MessageEntityBold'
+        ]
+        self.assertIn(text, bold_texts)
+        self.assertFalse(any(type(e).__name__ == 'MessageEntityBlockquote' for e in entities))
         self.assertNotIn('Ishonch:', plain)
         self.assertNotIn('User ID', plain)
         self.assertNotIn('Guruh:', plain)
@@ -86,7 +88,13 @@ class AnnouncementTests(unittest.TestCase):
         plain, entities = html.parse(self.format(text))
         self.assertIn(text, plain)
         self.assertIn('Ali <Valiyev> 🚕', plain)
-        self.assertTrue(any(type(e).__name__ == 'MessageEntityBlockquote' for e in entities))
+        self.assertFalse(any(type(e).__name__ == 'MessageEntityBlockquote' for e in entities))
+        encoded = plain.encode('utf-16-le')
+        self.assertTrue(any(
+            type(e).__name__ == 'MessageEntityBold'
+            and encoded[e.offset * 2:(e.offset + e.length) * 2].decode('utf-16-le') == text
+            for e in entities
+        ))
 
     def test_long_emoji_message_fits_and_keeps_contact_and_origin_links(self):
         formatted = self.format('🚕' * 4096 + '\n91 151 34 16', phone=None)
