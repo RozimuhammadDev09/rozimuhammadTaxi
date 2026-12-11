@@ -326,14 +326,20 @@ def build_message_link(chat_id, chat_username, msg_id):
     - Ochiq (username'li) guruh/kanal bo'lsa -> https://t.me/username/msg_id
     - Yopiq (username'siz) super-guruh/kanal bo'lsa -> https://t.me/c/ID/msg_id
       (bu havola faqat shu guruh a'zosi bo'lgan akkauntlarda ochiladi)
-    - Oddiy (eski turdagi) guruhlarda xabarga to'g'ridan-to'g'ri havola bo'lmaydi.
+    - Eski oddiy guruh -> Android qo'llaydigan tg://openmessage ID havolasi.
+      Bu ichki havola barcha Telegram mijozlarida qo'llanmasligi mumkin.
     """
+    if not isinstance(msg_id, int) or msg_id <= 0:
+        return None
     if chat_username:
         return f"https://t.me/{chat_username}/{msg_id}"
-    chat_id_str = str(chat_id)
-    if chat_id_str.startswith('-100'):
-        internal_id = chat_id_str[4:]
+    if not isinstance(chat_id, int):
+        return None
+    if chat_id < -1000000000000:
+        internal_id = -chat_id - 1000000000000
         return f"https://t.me/c/{internal_id}/{msg_id}"
+    if chat_id < 0:
+        return f"tg://openmessage?chat_id={-chat_id}&message_id={msg_id}"
     return None
 
 
@@ -506,15 +512,22 @@ def format_announcement(text, chat_id, msg_id, chat_info, sender_info, post_auth
     profile_url = None
     if sender_info:
         username = sender_info.get('username')
-        owner_display = escape(shorten(sender_info.get('display_name') or 'Foydalanuvchi', 100))
+        is_group_sender = not sender_info.get('is_user', False)
+        fallback_name = (
+            chat_info.get('title') if is_group_sender and sender_info.get('id') == chat_id else None
+        ) or ('Guruh/kanal' if is_group_sender else 'Foydalanuvchi')
+        owner_display = escape(shorten(sender_info.get('display_name') or fallback_name, 100))
         if username:
             profile_url = f'https://t.me/{username}'
         elif sender_info.get('is_user') and sender_info.get('id'):
             profile_url = f"tg://user?id={sender_info['id']}"
     else:
-        owner_display = escape(shorten(post_author, 100)) if post_author else 'Anonim (guruh nomidan)'
+        is_group_sender = True
+        owner_display = escape(shorten(post_author or chat_info.get('title') or 'Anonim', 100))
     if profile_url:
         owner_display = f'<a href="{escape(profile_url, quote=True)}">{owner_display}</a>'
+    if is_group_sender:
+        owner_display += ' (guruh nomidan)'
 
     message_url = build_message_link(chat_id, chat_info.get('username'), msg_id)
     source_display = (
@@ -524,6 +537,7 @@ def format_announcement(text, chat_id, msg_id, chat_info, sender_info, post_auth
     lines = [
         '🚕 <b>YANGI • ZAKAZ</b>',
         '',
+        '📝 <b>Matn:</b>',
         '<blockquote>' + escape(shorten(body, MAX_BODY_UNITS)) + '</blockquote>',
         '',
         '╭─────────────────',

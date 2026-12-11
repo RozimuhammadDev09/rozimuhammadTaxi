@@ -36,6 +36,7 @@ class AnnouncementTests(unittest.TestCase):
         self.assertNotIn('User ID', plain)
         self.assertNotIn('Guruh:', plain)
         self.assertNotIn('@ali', plain)
+        self.assertIn('📝 Matn:\n' + text, plain)
 
     def test_nickname_and_footer_use_username_for_same_profile(self):
         links = self.links(self.format())
@@ -54,10 +55,18 @@ class AnnouncementTests(unittest.TestCase):
         self.assertEqual(self.links(self.format(chat_username='source_taxi'))['Xabarga o‘tish'],
                          'https://t.me/source_taxi/73')
 
-    def test_basic_group_does_not_produce_invalid_message_link(self):
+    def test_basic_group_uses_android_group_and_message_id_link(self):
         formatted = self.format(chat_id=-123)
-        self.assertNotIn('Xabarga o‘tish', self.links(formatted))
-        self.assertIn('Xabarga havola mavjud emas', formatted)
+        self.assertEqual(self.links(formatted)['Xabarga o‘tish'], 'tg://openmessage?chat_id=123&message_id=73')
+        self.assertNotIn('Xabarga havola mavjud emas', formatted)
+
+    def test_basic_group_id_starting_with_100_is_not_mistaken_for_supergroup(self):
+        self.assertEqual(self.links(self.format(chat_id=-100123456))['Xabarga o‘tish'],
+                         'tg://openmessage?chat_id=100123456&message_id=73')
+
+    def test_invalid_ids_do_not_create_broken_message_links(self):
+        self.assertIsNone(bot.build_message_link(None, None, 73))
+        self.assertIsNone(bot.build_message_link(-1001234567890, None, 0))
 
     def test_phone_is_plain_and_retained_from_text_with_passenger_count(self):
         formatted = self.format('91 151 34 16 2 kishi bor', phone=None)
@@ -95,5 +104,28 @@ class AnnouncementTests(unittest.TestCase):
         )
         plain, _ = html.parse(formatted)
         self.assertIn('Ali <admin>', plain)
+        self.assertIn('Ali <admin> (guruh nomidan)', plain)
         self.assertNotIn('Profilga o‘tish', self.links(formatted))
         self.assertIn('Xabarga o‘tish', self.links(formatted))
+
+    def test_known_group_sender_is_marked_and_group_link_is_preserved(self):
+        formatted = bot.format_announcement(
+            'odam bor', -1001234567890, 73, {'title': 'Taxi', 'username': None},
+            {'id': -1001234567890, 'is_user': False, 'display_name': 'Taxi <guruh>',
+             'username': 'taxi_group', 'phone': None},
+        )
+        plain, _ = html.parse(formatted)
+        self.assertIn('Taxi <guruh> (guruh nomidan)', plain)
+        self.assertEqual(self.links(formatted)['Taxi <guruh>'], 'https://t.me/taxi_group')
+
+    def test_anonymous_without_signature_uses_group_name_and_marker(self):
+        formatted = bot.format_announcement(
+            'odam bor', -1001234567890, 73, {'title': 'Sinov guruhi', 'username': None}, None,
+        )
+        plain, _ = html.parse(formatted)
+        self.assertIn('Sinov guruhi (guruh nomidan)', plain)
+        self.assertNotIn('Profilga o‘tish', self.links(formatted))
+
+    def test_user_sender_is_not_marked_as_group_sender(self):
+        plain, _ = html.parse(self.format())
+        self.assertNotIn('(guruh nomidan)', plain)
