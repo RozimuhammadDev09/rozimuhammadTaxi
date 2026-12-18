@@ -37,6 +37,7 @@ TARGET_CHAT_IDS = [
     -1002963614686,
     -1004497077829
 ]
+USERNAME_CHAT_ID = -1004497077829
 
 # =================== KALIT SO'ZLAR (LOTIN + KIRILL) ===================
 # Har bir kategoriya ostida avval qo'lda yozilgan so'zlar, keyin esa
@@ -498,7 +499,8 @@ def shorten(text, max_units):
 
 
 
-def format_announcement(text, chat_id, msg_id, chat_info, sender_info, post_author=None):
+def format_announcement(text, chat_id, msg_id, chat_info, sender_info, post_author=None,
+                        *, show_username=False):
     body = '\n'.join(line.strip() for line in text.splitlines()).strip()
     body = re.sub(r'\n{3,}', '\n\n', body)
 
@@ -510,6 +512,7 @@ def format_announcement(text, chat_id, msg_id, chat_info, sender_info, post_auth
                 break
 
     profile_url = None
+    username = None
     if sender_info:
         username = sender_info.get('username')
         is_group_sender = not sender_info.get('is_user', False)
@@ -529,11 +532,14 @@ def format_announcement(text, chat_id, msg_id, chat_info, sender_info, post_auth
     if is_group_sender:
         owner_display += ' (guruh nomidan)'
 
-    message_url = build_message_link(chat_id, chat_info.get('username'), msg_id)
-    source_display = (
-        f'<a href="{escape(message_url, quote=True)}">Xabarga o‘tish</a>'
-        if message_url else 'Xabarga havola mavjud emas'
-    )
+    if show_username:
+        source_display = escape(f'@{username}') if username else 'Username mavjud emas'
+    else:
+        message_url = build_message_link(chat_id, chat_info.get('username'), msg_id)
+        source_display = (
+            f'<a href="{escape(message_url, quote=True)}">Xabarga o‘tish</a>'
+            if message_url else 'Xabarga havola mavjud emas'
+        )
     lines = [
         '🚕 <b>YANGI • ZAKAZ</b>',
         '',
@@ -612,10 +618,19 @@ async def handler(event):
         )
         message_text, formatting = prepare_profile_mention(message_text, sender_info, event)
         # InputPeer oldindan topilgan: har e'londa manzilni SQLite'dan izlamaydi.
-        results = await asyncio.gather(*(
-            client.send_message(entity, message_text, **formatting, link_preview=False)
-            for entity in TARGET_ENTITIES.values()
-        ), return_exceptions=True)
+        deliveries = []
+        for target_id, entity in TARGET_ENTITIES.items():
+            target_text, target_formatting = message_text, formatting
+            if target_id == USERNAME_CHAT_ID:
+                target_text = format_announcement(
+                    text, event.chat_id, event.id, chat_info, sender_info,
+                    getattr(event.message, 'post_author', None), show_username=True,
+                )
+                target_text, target_formatting = prepare_profile_mention(target_text, sender_info, event)
+            deliveries.append(client.send_message(
+                entity, target_text, **target_formatting, link_preview=False,
+            ))
+        results = await asyncio.gather(*deliveries, return_exceptions=True)
         for target_id, result in zip(TARGET_ENTITIES, results):
             if isinstance(result, Exception):
                 FLOW_COUNTS['errors'] += 1
